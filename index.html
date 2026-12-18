@@ -1,46 +1,105 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#07111f">
-  <title>NEXUS SIGNAL AI</title>
-  <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NEXUS SIGNAL AI — Deriv Market Research</title>
+<style>
+:root{--bg:#07111f;--panel:#101f31;--border:#263b52;--text:#e7f1fb;--muted:#91a7bd;--cyan:#16c9dc;--gold:#ffd166;--purple:#a78bfa;--green:#32d296;--red:#ff617d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;background:#0b1728;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2}
+.brand{display:flex;align-items:center;gap:12px}.logo{width:48px;height:48px;border-radius:13px;background:linear-gradient(135deg,#10c9dd,#5865f2);display:grid;place-items:center;font-size:27px;font-weight:900}
+.brand h1{font-size:17px;letter-spacing:1px;margin:0}.brand small{display:block;color:var(--muted);font-size:11px;letter-spacing:1.4px;margin-top:3px}
+.status{font-size:12px;font-weight:800;padding:9px 12px;border-radius:20px;background:#3b2333;color:#ff91a5;max-width:165px}
+main{max-width:1000px;margin:auto;padding:18px;display:grid;gap:16px}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:22px;padding:18px}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px}.field label{display:block;color:var(--muted);font-size:13px;margin-bottom:8px}
+select,button{width:100%;border-radius:14px;border:1px solid #344b63;background:#0b192a;color:var(--text);padding:15px;font-size:16px}
+button{font-weight:800;cursor:pointer}.primary{background:var(--cyan);color:#06202a;border-color:var(--cyan)}.secondary{background:#263b52}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stat label{display:block;color:var(--muted);font-size:12px;letter-spacing:.6px}.stat strong{display:block;font-size:23px;margin-top:7px;word-break:break-word}.stat .variation{font-size:20px}
+.charthead{display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:750;margin-bottom:14px}.ticks{font-weight:500;color:var(--muted)}
+canvas{width:100%;height:360px;display:block;background:#091626;border-radius:16px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin-top:12px}.dot{width:9px;height:9px;display:inline-block;border-radius:50%;margin-right:6px}
+.note{color:var(--muted);font-size:12px;line-height:1.5}.foot{padding:0 4px}
+@media(max-width:600px){header{padding:12px}.brand h1{font-size:15px}.logo{width:42px;height:42px}.status{font-size:10px;padding:8px;max-width:130px}main{padding:12px}.panel{padding:15px}.controls{grid-template-columns:1fr}.actions{grid-template-columns:1fr 1fr}.stats{gap:8px}.stat strong{font-size:19px}canvas{height:310px}}
+</style>
 </head>
 <body>
 <header>
-  <div class="brand"><span class="logo">N</span><div><b>NEXUS SIGNAL AI</b><small>MARKET RESEARCH • DERIV</small></div></div>
-  <span id="connection" class="status offline">DESCONECTADO</span>
+ <div class="brand"><div class="logo">N</div><div><h1>NEXUS SIGNAL AI</h1><small>MARKET RESEARCH · DERIV</small></div></div>
+ <div class="status" id="status">DESCONECTADO</div>
 </header>
 <main>
-  <section class="panel controls">
-    <label>Ativo <select id="symbol"><option value="1HZ100V">Volatility 100 Index</option></select></label>
-    <label>Período <select id="granularity"><option value="60">1 minuto</option><option value="300">5 minutos</option><option value="900">15 minutos</option><option value="3600">1 hora</option></select></label>
-    <div class="buttons"><button id="connect">Conectar Deriv</button><button id="load" class="secondary">Carregar candles</button></div>
-  </section>
-  <section class="panel quote">
-    <div><small>ÚLTIMO PREÇO</small><strong id="price">—</strong></div>
-    <div><small>VARIAÇÃO RECENTE</small><strong id="change">—</strong></div>
-    <div><small>STATUS</small><strong id="signal" class="neutral">AGUARDANDO</strong></div>
-  </section>
-  <section class="panel">
-    <div class="section-head"><h2>Mercado em tempo real</h2><span id="tickcount">0 ticks</span></div>
-    <canvas id="chart" height="220"></canvas>
-    <div class="legend"><span class="dot cyan"></span>Preço <span class="dot yellow"></span> EMA 9 <span class="dot purple"></span> EMA 21</div>
-  </section>
-  <section class="grid">
-    <article class="panel metric"><small>EMA 9</small><strong id="ema9">—</strong></article>
-    <article class="panel metric"><small>EMA 21</small><strong id="ema21">—</strong></article>
-    <article class="panel metric"><small>RSI 14</small><strong id="rsi">—</strong></article>
-    <article class="panel metric"><small>Direção estatística</small><strong id="direction">—</strong></article>
-  </section>
-  <section class="panel">
-    <div class="section-head"><h2>Pesquisa / histórico</h2><button id="csv" class="secondary compact">Exportar CSV</button></div>
-    <p class="muted">Os candles recebidos são armazenados localmente nesta sessão para análise e exportação.</p>
-    <div class="table-wrap"><table><thead><tr><th>Hora</th><th>Open</th><th>High</th><th>Low</th><th>Close</th></tr></thead><tbody id="candles"><tr><td colspan="5">Nenhum candle carregado</td></tr></tbody></table></div>
-  </section>
-  <p class="footnote">Sinais são estimativas técnicas para pesquisa, não recomendações financeiras. Confirme os dados e teste em conta demo.</p>
+ <section class="panel">
+  <div class="controls">
+   <div class="field"><label for="symbol">Ativo</label><select id="symbol">
+    <option value="R_100">Volatility 100 Index</option><option value="R_75">Volatility 75 Index</option><option value="R_50">Volatility 50 Index</option><option value="R_25">Volatility 25 Index</option><option value="R_10">Volatility 10 Index</option>
+    <option value="1HZ100V">Volatility 100 (1s)</option><option value="1HZ75V">Volatility 75 (1s)</option><option value="1HZ50V">Volatility 50 (1s)</option><option value="1HZ25V">Volatility 25 (1s)</option><option value="1HZ10V">Volatility 10 (1s)</option>
+   </select></div>
+   <div class="field"><label for="granularity">Período</label><select id="granularity"><option value="60">1 minuto</option><option value="120">2 minutos</option><option value="300">5 minutos</option><option value="900">15 minutos</option><option value="3600">1 hora</option></select></div>
+  </div>
+  <div class="actions"><button class="primary" id="connect">Conectar Deriv</button><button class="secondary" id="load">Carregar candles</button></div>
+ </section>
+ <section class="panel stats">
+  <div class="stat"><label>ÚLTIMO PREÇO</label><strong id="price">—</strong></div>
+  <div class="stat"><label>VARIAÇÃO RECENTE</label><strong class="variation" id="change">—</strong></div>
+  <div class="stat"><label>STATUS</label><strong id="state" style="color:var(--gold)">AGUARDANDO</strong></div>
+ </section>
+ <section class="panel">
+  <div class="charthead"><span>Mercado em tempo real</span><span class="ticks"><span id="tickCount">0</span> ticks</span></div>
+  <canvas id="chart" width="900" height="440"></canvas>
+  <div class="legend"><span><i class="dot" style="background:var(--cyan)"></i>Preço / candles</span><span><i class="dot" style="background:var(--gold)"></i>EMA 9</span><span><i class="dot" style="background:var(--purple)"></i>EMA 21</span></div>
+ </section>
+ <section class="panel foot"><div class="note">Painel de pesquisa com dados públicos de mercado da Deriv. Não envia ordens nem realiza operações. Se a conexão cair, o painel tenta reconectar automaticamente. Requer internet e acesso ao WebSocket da Deriv.</div></section>
 </main>
-<script src="app.js"></script>
+<script>
+(() => {
+ const $ = id => document.getElementById(id);
+ const status = $('status'), state = $('state'), canvas = $('chart'), ctx = canvas.getContext('2d');
+ let ws=null, candles=[], ticks=0, currentPrice=null, reconnectTimer=null, manualClose=false, reqId=0;
+ const APP_ID='1089';
+ const ema=(values,period)=>{if(!values.length)return[];let k=2/(period+1),out=[values[0]];for(let i=1;i<values.length;i++)out.push(values[i]*k+out[i-1]*(1-k));return out};
+ function setStatus(text,ok=false){status.textContent=text;status.style.background=ok?'#123c35':'#3b2333';status.style.color=ok?'#75e4b8':'#ff91a5';state.textContent=ok?'CONECTADO':'AGUARDANDO';state.style.color=ok?'var(--green)':'var(--gold)'}
+ function send(obj){if(ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(obj))}
+ function disconnect(){manualClose=true;clearTimeout(reconnectTimer);if(ws){ws.onclose=null;ws.close()}ws=null;setStatus('DESCONECTADO')}
+ function connect(){
+   manualClose=false;clearTimeout(reconnectTimer);
+   if(ws){ws.onclose=null;try{ws.close()}catch(e){}}
+   setStatus('CONECTANDO…');state.textContent='CONECTANDO';
+   try{ws=new WebSocket('wss://ws.derivws.com/websockets/v3?app_id='+APP_ID)}catch(e){setStatus('ERRO DE CONEXÃO');scheduleReconnect();return}
+   ws.onopen=()=>{setStatus('CONECTADO',true);loadCandles();};
+   ws.onmessage=ev=>{let d;try{d=JSON.parse(ev.data)}catch(e){return}
+     if(d.error){setStatus('ERRO: '+(d.error.code||'API'));state.textContent=d.error.message||'ERRO';return}
+     if(d.candles){candles=d.candles.map(c=>({epoch:c.epoch,open:+c.open,high:+c.high,low:+c.low,close:+c.close}));draw();send({ticks: $('symbol').value,subscribe:1});}
+     if(d.ohlc){let c=d.ohlc;let candle={epoch:+c.open_time,open:+c.open,high:+c.high,low:+c.low,close:+c.close};let last=candles[candles.length-1];if(last&&last.epoch===candle.epoch)candles[candles.length-1]=candle;else candles.push(candle);if(candles.length>250)candles.shift();currentPrice=+c.close;updateStats();draw();}
+     if(d.tick){ticks++;currentPrice=+d.tick.quote;$('tickCount').textContent=ticks;updateStats();send({ticks_history:$('symbol').value,count:1,end:'latest',style:'candles',granularity:+$('granularity').value});}
+     if(d.history&&d.history.prices){let arr=d.history.prices;let times=d.history.times;candles=arr.map((p,i)=>({epoch:times[i],open:+p,high:+p,low:+p,close:+p}));draw();}
+   };
+   ws.onerror=()=>setStatus('FALHA NO WEBSOCKET');
+   ws.onclose=()=>{if(!manualClose){setStatus('CONEXÃO ENCERRADA');scheduleReconnect()}};
+ }
+ function scheduleReconnect(){if(!manualClose)reconnectTimer=setTimeout(connect,4000)}
+ function loadCandles(){send({ticks_history:$('symbol').value,count:120,end:'latest',style:'candles',granularity:+$('granularity').value});send({ticks:$('symbol').value,subscribe:1})}
+ function updateStats(){if(currentPrice==null)return;$('price').textContent=currentPrice.toFixed(2);if(candles.length>1){let delta=currentPrice-candles[candles.length-2].close;$('change').textContent=(delta>=0?'+':'')+delta.toFixed(2);$('change').style.color=delta>=0?'var(--green)':'var(--red)'}}
+ function draw(){
+  let w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);ctx.fillStyle='#091626';ctx.fillRect(0,0,w,h);
+  if(!candles.length){ctx.fillStyle='#61788e';ctx.font='20px system-ui';ctx.textAlign='center';ctx.fillText('Aguardando dados de mercado…',w/2,h/2);return}
+  let data=candles.slice(-100), vals=data.flatMap(c=>[c.high,c.low]),min=Math.min(...vals),max=Math.max(...vals),pad=(max-min)*.08||1;min-=pad;max+=pad;
+  const X=i=>30+i*(w-55)/Math.max(1,data.length-1),Y=v=>h-25-(v-min)*(h-50)/(max-min);
+  ctx.strokeStyle='#1d3045';ctx.lineWidth=1;for(let j=0;j<5;j++){let y=30+j*(h-60)/4;ctx.beginPath();ctx.moveTo(20,y);ctx.lineTo(w-15,y);ctx.stroke()}
+  data.forEach((c,i)=>{let x=X(i),up=c.close>=c.open;ctx.strokeStyle=up?'#32d296':'#ff617d';ctx.fillStyle=ctx.strokeStyle;ctx.beginPath();ctx.moveTo(x,Y(c.high));ctx.lineTo(x,Y(c.low));ctx.stroke();let top=Y(Math.max(c.open,c.close)),bottom=Y(Math.min(c.open,c.close));ctx.fillRect(x-3,top,6,Math.max(2,bottom-top))});
+  let closes=data.map(c=>c.close),e9=ema(closes,9),e21=ema(closes,21);
+  function line(arr,color){ctx.strokeStyle=color;ctx.lineWidth=2.5;ctx.beginPath();arr.forEach((v,i)=>i?ctx.lineTo(X(i),Y(v)):ctx.moveTo(X(i),Y(v)));ctx.stroke()}
+  line(e9,'#ffd166');line(e21,'#a78bfa');
+  ctx.fillStyle='#91a7bd';ctx.font='13px system-ui';ctx.textAlign='right';ctx.fillText(max.toFixed(2),w-18,22);ctx.fillText(min.toFixed(2),w-18,h-8);
+ }
+ $('connect').addEventListener('click',()=>{if(ws&&ws.readyState===WebSocket.OPEN)disconnect();else connect()});
+ $('load').addEventListener('click',()=>{if(ws&&ws.readyState===WebSocket.OPEN)loadCandles();else connect()});
+ $('symbol').addEventListener('change',()=>{candles=[];ticks=0;$('tickCount').textContent='0';if(ws&&ws.readyState===WebSocket.OPEN)loadCandles()});
+ $('granularity').addEventListener('change',()=>{candles=[];if(ws&&ws.readyState===WebSocket.OPEN)loadCandles()});
+ draw();
+})();
+</script>
 </body>
 </html>
