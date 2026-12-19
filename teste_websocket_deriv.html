@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Teste WebSocket Deriv — Nexus</title>
+<style>
+body{font:16px system-ui;background:#071323;color:#e7f1ff;padding:18px;max-width:650px;margin:auto}
+button{padding:14px 18px;border:0;border-radius:10px;background:#13c8d8;color:#001827;font-weight:700;font-size:16px}
+.panel{background:#122238;border:1px solid #29425d;border-radius:12px;padding:14px;margin:12px 0;overflow-wrap:anywhere}
+#status{font-weight:bold;color:#ffd46b}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+</style></head>
+<body>
+<h2>Teste direto da conexão Deriv</h2>
+<p>Este teste é somente leitura; não faz operações nem acessa sua conta.</p>
+<button id="start">Testar WebSocket público</button>
+<div class="panel">Status: <span id="status">Aguardando teste</span></div>
+<div class="panel">Preço recebido: <strong id="price">—</strong><br>Ticks: <strong id="ticks">0</strong></div>
+<div class="panel"><h3>Mensagens / diagnóstico</h3><pre id="log">Toque no botão para iniciar.</pre></div>
+<script>
+const endpoint='wss://api.derivws.com/trading/v1/options/ws/public';
+let socket, count=0;
+const status=document.getElementById('status'), log=document.getElementById('log');
+function add(s){log.textContent=new Date().toLocaleTimeString()+' — '+s+'\n'+log.textContent;}
+document.getElementById('start').onclick=()=>{
+  if(socket && socket.readyState===WebSocket.OPEN){socket.close();return;}
+  count=0;document.getElementById('ticks').textContent='0';
+  status.textContent='Abrindo conexão…';add('Tentando endpoint público oficial.');
+  try{socket=new WebSocket(endpoint);}catch(e){status.textContent='Falha ao criar socket';add(String(e));return;}
+  socket.onopen=()=>{status.textContent='CONECTADO (abertura OK)';add('WebSocket abriu. Solicitando símbolos e ticks.');socket.send(JSON.stringify({active_symbols:'brief',req_id:1}));socket.send(JSON.stringify({ticks:'1HZ100V',subscribe:1,req_id:2}));};
+  socket.onmessage=e=>{add('Mensagem recebida: '+e.data.slice(0,450));try{let d=JSON.parse(e.data);if(d.tick){document.getElementById('price').textContent=d.tick.quote;count++;document.getElementById('ticks').textContent=count;}if(d.error){status.textContent='API respondeu erro: '+d.error.message;}}catch{}};
+  socket.onerror=()=>{status.textContent='ERRO de WebSocket (ver mensagem de fechamento)';add('Evento de erro do navegador.');};
+  socket.onclose=e=>{status.textContent='FECHOU: código '+e.code+(e.reason?' / '+e.reason:'');add('Close event: code='+e.code+', clean='+e.wasClean);};
+};
+</script></body></html>
