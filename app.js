@@ -1,12 +1,18 @@
-// NEXUS SIGNAL AI — Deriv public market-data connection
-// Uses Deriv's documented legacy WebSocket v3 public market-data API.
-const API_URL = 'wss://ws.derivws.com/websockets/v3?app_id=1089';
+// NEXUS SIGNAL AI — Deriv public market-data WebSocket
+// Atualizado para o endpoint público atual documentado da Deriv.
+// Somente leitura de dados: não envia ordens nem acessa saldo.
+const API_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
+
 let ws = null;
-let ticks = [];
 let candles = [];
+let ticks = [];
 let tickCount = 0;
-let symbol = '1HZ100V';
 let reconnectTimer = null;
+let heartbeatTimer = null;
+let reconnectDelay = 2500;
+let manualClose = false;
+let currentSymbol = '1HZ100V';
+let lastTickTime = 0;
 const $ = id => document.getElementById(id);
 
 function setStatus(ok, msg) {
@@ -27,96 +33,152 @@ function send(obj) {
   }
   return false;
 }
+function clearHeartbeat() {
+  if (heartbeatTimer) clearInterval(heartbeatTimer);
+  heartbeatTimer = null;
+}
+function startHeartbeat() {
+  clearHeartbeat();
+  // A Deriv recomenda ping periódico para manter conexões persistentes vivas.
+  heartbeatTimer = setInterval(() => {
+    if (ws && ws.readyState === WebSocket.OPEN) send({ ping: 1 });
+  }, 25000);
+}
+function cancelReconnect() {
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+}
+function scheduleReconnect() {
+  if (manualClose || reconnectTimer) return;
+  const delay = reconnectDelay;
+  setStatus(false, 'RECONEXÃO EM ' + Math.round(delay / 1000) + 's');
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    reconnectDelay = Math.min(reconnectDelay * 1.7, 20000);
+    connectDeriv();
+  }, delay);
+}
 function connectDeriv() {
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
-    if (ws.readyState === WebSocket.OPEN) {
-      try { send({ forget_all: 'ticks' }); } catch (_) {}
-      ws.close(1000, 'User disconnected');
-    }
-    return;
-  }
-  clearTimeout(reconnectTimer);
-  setStatus(false, 'CONECTANDO…');
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  manualClose = false;
+  cancelReconnect();
+  clearHeartbeat();
+  setStatus(false, 'CONECTANDO À DERIV…');
   setConnectLabel('Conectando…');
   try {
     ws = new WebSocket(API_URL);
   } catch (err) {
-    setStatus(false, 'FALHA AO INICIAR');
-    setConnectLabel('Conectar Deriv');
-    alert('Não foi possível iniciar o WebSocket. Verifique se o navegador está atualizado e se a internet permite conexões WebSocket.');
+    setStatus(false, 'FALHA AO ABRIR WEBSOCKET');
+    setConnectLabel('Tentar novamente');
+    scheduleReconnect();
     return;
   }
+
   ws.onopen = () => {
+    reconnectDelay = 2500;
     setStatus(true, 'CONECTADO • SOLICITANDO DADOS');
     setConnectLabel('Desconectar');
+    startHeartbeat();
     send({ ping: 1 });
-    send({ active_symbols: 'brief', product_type: 'basic', req_id: 10 });
-    startTickSubscription();
-    loadCandles();
+    send({ active_symbols: 'brief', req_id: 10 });
+    requestCandles();
+    subscribeTicks();
   };
+
   ws.onmessage = event => {
     let data;
-    try { data = JSON.parse(event.data); } catch (e) { return; }
+    try { data = JSON.parse(event.data); } catch (_) { return; }
+
     if (data.error) {
-      const message = data.error.message || 'Erro retornado pela Deriv';
-      setStatus(false, 'ERRO: ' + message);
+      const message = data.error.message || data.error.code || 'Erro API';
+      setStatus(false, 'ERRO API: ' + message);
       console.error('Deriv API error:', data.error);
       return;
     }
+
     if (data.active_symbols) populateSymbols(data.active_symbols);
-    if (data.candles) {
-      candles = data.candles.map(c => ({ epoch: Number(c.epoch), open: Number(c.open), high: Number(c.high), low: Number(c.low), close: Number(c.close) }));
+
+    if (data.candles && Array.isArray(data.candles)) {
+      candles = data.candles.map(c => ({
+        epoch: Number(c.epoch), open: Number(c.open),
+        high: Number(c.high), low: Number(c.low), close: Number(c.close)
+      })).filter(c => Number.isFinite(c.close));
       renderCandles();
+      draw();
     }
-    if (data.tick) {
+
+    if (data.tick && data.tick.quote != null) {
       const price = Number(data.tick.quote);
       if (!Number.isFinite(price)) return;
-      ticks.push({ time: Number(data.tick.epoch), price });
-      if (ticks.length > 250) ticks.shift();
+      const epoch = Number(data.tick.epoch || Date.now() / 1000);
+      lastTickTime = Date.now();
+      ticks.push({ time: epoch, price });
+      if (ticks.length > 300) ticks.shift();
       tickCount++;
-      $('price').textContent = price.toFixed(Number(data.tick.pip_size ?? 2));
+      $('price').textContent = price.toFixed(2);
       $('tickcount').textContent = tickCount + ' ticks';
       setStatus(true, 'CONECTADO • DADOS AO VIVO');
       updateMetrics();
       draw();
     }
   };
+
   ws.onerror = () => {
     setStatus(false, 'ERRO DE REDE / WEBSOCKET');
-    setConnectLabel('Tentar conectar novamente');
+    console.warn('WebSocket error. O evento close fornecerá o código quando disponível.');
   };
+
   ws.onclose = event => {
-    setStatus(false, event.code === 1000 ? 'DESCONECTADO' : 'CONEXÃO ENCERRADA (' + event.code + ')');
-    setConnectLabel('Conectar Deriv');
+    clearHeartbeat();
+    ws = null;
+    if (manualClose) {
+      setStatus(false, 'DESCONECTADO');
+      setConnectLabel('Conectar Deriv');
+      return;
+    }
+    const detail = event.code === 1006
+      ? 'CONEXÃO INTERROMPIDA (1006) • TENTANDO'
+      : 'CONEXÃO ENCERRADA (' + event.code + ') • TENTANDO';
+    setStatus(false, detail);
+    setConnectLabel('Reconectando…');
+    scheduleReconnect();
   };
 }
-function startTickSubscription() {
-  symbol = $('symbol').value || symbol;
-  send({ ticks: symbol, subscribe: 1, req_id: 20 });
+function subscribeTicks() {
+  currentSymbol = $('symbol').value || currentSymbol;
+  send({ ticks: currentSymbol, subscribe: 1, req_id: 20 });
 }
 function populateSymbols(list) {
   const select = $('symbol');
   if (!select || !Array.isArray(list) || !list.length) return;
-  const old = select.value || symbol;
+  const previous = select.value || currentSymbol;
+  const options = list.filter(item => item.symbol);
+  if (!options.length) return;
   select.innerHTML = '';
-  list.filter(item => item.symbol).forEach(item => {
+  options.forEach(item => {
     const option = document.createElement('option');
     option.value = item.symbol;
     option.textContent = item.display_name || item.symbol;
     select.appendChild(option);
   });
-  if ([...select.options].some(option => option.value === old)) select.value = old;
+  if ([...select.options].some(option => option.value === previous)) select.value = previous;
   else if ([...select.options].some(option => option.value === '1HZ100V')) select.value = '1HZ100V';
-  symbol = select.value || symbol;
+  currentSymbol = select.value || currentSymbol;
 }
-function loadCandles() {
+function requestCandles() {
   if (!ws || ws.readyState !== WebSocket.OPEN) {
     setStatus(false, 'CONECTE ANTES DE CARREGAR CANDLES');
     return;
   }
-  symbol = $('symbol').value || symbol;
-  send({ forget_all: 'candles' });
-  send({ ticks_history: symbol, end: 'latest', count: 300, granularity: Number($('granularity').value), style: 'candles', req_id: 30 });
+  currentSymbol = $('symbol').value || currentSymbol;
+  send({
+    ticks_history: currentSymbol,
+    end: 'latest',
+    count: 250,
+    style: 'candles',
+    granularity: Number($('granularity').value),
+    req_id: 30
+  });
 }
 function ema(values, period) {
   if (values.length < period) return null;
@@ -146,7 +208,7 @@ function updateMetrics() {
   $('signal').textContent = direction;
   $('signal').className = direction === 'ALTA' ? 'up' : direction === 'BAIXA' ? 'down' : 'neutral';
   if (values.length > 1) {
-    const change = values.at(-1) - values.at(-2);
+    const change = values[values.length - 1] - values[values.length - 2];
     $('change').textContent = (change >= 0 ? '+' : '') + change.toFixed(3);
     $('change').className = change >= 0 ? 'up' : 'down';
   }
@@ -166,31 +228,73 @@ function draw() {
   values.forEach((value, i) => i ? ctx.lineTo(x(i), y(value)) : ctx.moveTo(x(i), y(value))); ctx.stroke();
   [[9, '#ffd35a'], [21, '#a58aff']].forEach(([period, color]) => {
     ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.beginPath(); let points = [];
-    for (let i = 0; i < values.length; i++) { const v = ema(values.slice(0, i + 1), period); if (v != null) points.push([i, v]); }
-    points.forEach((point, i) => i ? ctx.lineTo(x(point[0]), y(point[1])) : ctx.moveTo(x(point[0]), y(point[1]))); ctx.stroke();
+    for (let i = 0; i < values.length; i++) {
+      const v = ema(values.slice(0, i + 1), period);
+      if (v != null) points.push([i, v]);
+    }
+    points.forEach((point, i) => i ? ctx.lineTo(x(point[0]), y(point[1])) : ctx.moveTo(x(point[0]), y(point[1])));
+    ctx.stroke();
   });
 }
 function renderCandles() {
-  const body = $('candles'); if (!body) return;
-  body.innerHTML = '';
-  candles.slice(-40).reverse().forEach(candle => {
-    const row = document.createElement('tr');
-    const time = new Date(candle.epoch * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    row.innerHTML = `<td>${time}</td><td>${candle.open}</td><td>${candle.high}</td><td>${candle.low}</td><td class="${candle.close >= candle.open ? 'up' : 'down'}">${candle.close}</td>`;
-    body.appendChild(row);
-  });
+  const body = $('candles');
+  if (!body) return;
+  if (!candles.length) {
+    body.innerHTML = '<tr><td colspan="5">Nenhum candle carregado</td></tr>';
+    return;
+  }
+  body.innerHTML = candles.slice(-60).reverse().map(c => {
+    const time = new Date(c.epoch * 1000).toLocaleTimeString('pt-BR');
+    return `<tr><td>${time}</td><td>${c.open}</td><td>${c.high}</td><td>${c.low}</td><td>${c.close}</td></tr>`;
+  }).join('');
 }
-$('connect').addEventListener('click', connectDeriv);
-$('symbol').addEventListener('change', () => { symbol = $('symbol').value; send({ forget_all: 'ticks' }); startTickSubscription(); loadCandles(); });
-$('granularity').addEventListener('change', loadCandles);
-$('load').addEventListener('click', loadCandles);
-$('csv').addEventListener('click', () => {
-  if (!candles.length) { alert('Carregue os candles primeiro.'); return; }
-  const csv = 'epoch,time,open,high,low,close\n' + candles.map(c => `${c.epoch},${new Date(c.epoch * 1000).toISOString()},${c.open},${c.high},${c.low},${c.close}`).join('\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-  const link = document.createElement('a'); link.href = url; link.download = 'nexus_deriv_candles.csv'; link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function exportCSV() {
+  if (!candles.length) { alert('Carregue candles antes de exportar.'); return; }
+  const rows = [['epoch','hora_local','open','high','low','close']];
+  candles.forEach(c => rows.push([c.epoch, new Date(c.epoch * 1000).toLocaleString('pt-BR'), c.open, c.high, c.low, c.close]));
+  const csv = rows.map(row => row.map(value => `"${String(value).replace(/"/g,'""')}"`).join(';')).join('\n');
+  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = 'nexus_deriv_candles.csv'; a.click(); URL.revokeObjectURL(url);
+}
+function disconnect() {
+  manualClose = true;
+  cancelReconnect();
+  clearHeartbeat();
+  if (ws) {
+    const old = ws;
+    ws = null;
+    old.onclose = null;
+    try { old.close(1000, 'User disconnected'); } catch (_) {}
+  }
+  setStatus(false, 'DESCONECTADO');
+  setConnectLabel('Conectar Deriv');
+}
+$('connect').addEventListener('click', () => {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) disconnect();
+  else connectDeriv();
 });
-window.addEventListener('resize', draw);
-setStatus(false, 'DESCONECTADO');
-setConnectLabel('Conectar Deriv');
+$('load').addEventListener('click', requestCandles);
+$('symbol').addEventListener('change', () => {
+  currentSymbol = $('symbol').value;
+  ticks = []; tickCount = 0; candles = [];
+  $('tickcount').textContent = '0 ticks';
+  $('price').textContent = '—'; $('change').textContent = '—';
+  renderCandles(); updateMetrics(); draw();
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    send({ forget: 20 });
+    requestCandles();
+    subscribeTicks();
+  }
+});
+$('granularity').addEventListener('change', () => {
+  candles = []; renderCandles(); draw();
+  if (ws && ws.readyState === WebSocket.OPEN) requestCandles();
+});
+$('csv').addEventListener('click', exportCSV);
+window.addEventListener('online', () => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) connectDeriv();
+});
+window.addEventListener('offline', () => setStatus(false, 'SEM INTERNET • AGUARDANDO'));
+renderCandles();
+draw();
